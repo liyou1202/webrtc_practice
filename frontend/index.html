@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WebRTC demo</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      font-size: 14px;
+      background: #0d1117;
+      color: #c9d1d9;
+      padding: 20px;
+    }
+
+    h1 { font-size: 1.1rem; font-weight: 600; margin-bottom: 20px; color: #e6edf3; }
+
+    .container { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+
+    section {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      padding: 14px 16px;
+    }
+
+    label { display: block; font-size: 12px; color: #8b949e; margin-bottom: 6px; }
+
+    .row { display: flex; gap: 8px; align-items: center; }
+
+    input[type="text"] {
+      flex: 1;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+      border-radius: 4px;
+      padding: 6px 10px;
+      font-size: 13px;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: #58a6ff; }
+    input:disabled { opacity: 0.5; }
+
+    button {
+      background: #21262d;
+      color: #c9d1d9;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      padding: 6px 14px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { background: #30363d; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    button.primary { background: #1f6feb; border-color: #388bfd; color: #fff; }
+    button.primary:hover:not(:disabled) { background: #388bfd; }
+    button.destructive { background: #21262d; border-color: #da3633; color: #ff7b72; }
+    button.destructive:hover:not(:disabled) { background: #2d1b1b; }
+    button.on { background: #1f6feb; border-color: #388bfd; color: #fff; }
+
+    #statusText {
+      font-size: 12px;
+      color: #8b949e;
+      margin-top: 8px;
+    }
+
+    /* video */
+    .video-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    @media (max-width: 540px) { .video-grid { grid-template-columns: 1fr; } }
+
+    .video-box {
+      position: relative;
+      background: #010409;
+      border: 1px solid #21262d;
+      border-radius: 4px;
+      overflow: hidden;
+      aspect-ratio: 16/9;
+    }
+    video { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    .video-tag {
+      position: absolute;
+      bottom: 6px; left: 8px;
+      background: rgba(0,0,0,.6);
+      color: #aaa;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+      pointer-events: none;
+    }
+    .video-empty {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      color: #484f58; font-size: 12px;
+      pointer-events: none;
+    }
+
+    .media-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* messages */
+    #messages {
+      height: 240px; overflow-y: auto;
+      background: #0d1117;
+      border: 1px solid #21262d;
+      border-radius: 4px;
+      padding: 8px;
+      display: flex; flex-direction: column; gap: 6px;
+      font-family: monospace; font-size: 12px;
+    }
+    #messages:empty::before { content: 'no messages yet'; color: #484f58; align-self: center; margin: auto; }
+
+    .msg { padding: 6px 8px; border-radius: 3px; border-left: 2px solid; }
+    .msg-sent     { background: #0d2137; border-color: #388bfd; }
+    .msg-received { background: #15200f; border-color: #3fb950; }
+    .msg-system   { background: #1c1c1c; border-color: #484f58; color: #8b949e; }
+    .msg-dir { font-size: 10px; color: #6e7681; margin-bottom: 3px; }
+    .msg pre { white-space: pre-wrap; word-break: break-all; }
+
+    textarea {
+      width: 100%; background: #0d1117;
+      border: 1px solid #30363d; color: #c9d1d9;
+      border-radius: 4px; padding: 8px 10px;
+      font-family: monospace; font-size: 12px;
+      resize: vertical; min-height: 72px; outline: none;
+    }
+    textarea:focus { border-color: #58a6ff; }
+
+    .send-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+
+    details { margin-top: 0; }
+    summary { font-size: 12px; color: #6e7681; cursor: pointer; user-select: none; }
+    #iceLog { font-family: monospace; font-size: 11px; color: #6e7681; max-height: 100px; overflow-y: auto; margin-top: 6px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>WebRTC demo</h1>
+
+  <section>
+    <label>Room</label>
+    <div class="row">
+      <input id="roomIdInput" type="text" placeholder="room id" />
+      <button id="joinBtn" class="primary" onclick="joinRoom()">Join</button>
+      <button id="leaveBtn" class="destructive" onclick="leaveRoom()" disabled>Leave</button>
+    </div>
+    <div id="statusText">not connected</div>
+  </section>
+
+  <section>
+    <label>Video</label>
+    <div class="video-grid">
+      <div class="video-box">
+        <video id="localVideo" autoplay muted playsinline></video>
+        <div class="video-empty" id="localPlaceholder">camera off</div>
+        <div class="video-tag">local</div>
+      </div>
+      <div class="video-box">
+        <video id="remoteVideo" autoplay playsinline></video>
+        <div class="video-empty" id="remotePlaceholder">waiting for peer</div>
+        <div class="video-tag">remote</div>
+      </div>
+    </div>
+    <div class="media-btns">
+      <button id="camBtn"    onclick="toggleCamera()">camera</button>
+      <button id="micBtn"    onclick="toggleMic()" disabled>mute</button>
+      <button id="screenBtn" onclick="toggleScreen()">share screen</button>
+    </div>
+  </section>
+
+  <section>
+    <label>Messages</label>
+    <div id="messages"></div>
+  </section>
+
+  <section>
+    <label>Send JSON</label>
+    <textarea id="msgInput" placeholder='{"action": "ping"}'></textarea>
+    <div class="send-row">
+      <button onclick="document.getElementById('msgInput').value=''">clear</button>
+      <button id="sendBtn" class="primary" onclick="sendMessage()" disabled>send</button>
+    </div>
+  </section>
+
+  <section>
+    <details>
+      <summary>debug log</summary>
+      <div id="iceLog"></div>
+    </details>
+  </section>
+</div>
+
+<script>
+  const WS_URL = `ws://${location.host}/ws`;
+  const ICE_CONFIG = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'turn:127.0.0.1:3478', username: 'user', credential: 'password' },
+    ],
+  };
+
+  let ws           = null;
+  let pc           = null;
+  let dc           = null;
+  let localStream  = null;
+  let screenStream = null;
+  let roomId       = '';
+  let isOfferer    = false;
+  let setupDone    = false;
+
+  const $ = id => document.getElementById(id);
+
+  function setStatus(text) {
+    $('statusText').textContent = text;
+  }
+
+  function logIce(msg) {
+    const el = $('iceLog');
+    const d  = document.createElement('div');
+    d.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+    el.appendChild(d);
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function appendMsg(type, content) {
+    const box = $('messages');
+    const div = document.createElement('div');
+    div.className = `msg msg-${type}`;
+
+    const dir = document.createElement('div');
+    dir.className = 'msg-dir';
+    const t = new Date().toLocaleTimeString();
+    dir.textContent = type === 'sent' ? `sent  ${t}` : type === 'received' ? `recv  ${t}` : `sys   ${t}`;
+
+    const pre = document.createElement('pre');
+    try   { pre.textContent = JSON.stringify(JSON.parse(content), null, 2); }
+    catch { pre.textContent = content; }
+
+    div.appendChild(dir);
+    div.appendChild(pre);
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function showPlaceholder(id, show) {
+    $(id).style.display = show ? 'flex' : 'none';
+  }
+
+  function setBtns(joined) {
+    $('joinBtn').disabled     = joined;
+    $('leaveBtn').disabled    = !joined;
+    $('roomIdInput').disabled = joined;
+  }
+
+  function addTrackToPc(track, stream) {
+    if (!pc) return;
+    pc.addTrack(track, stream);
+    if (!isOfferer) wsSend({ type: 'requestRenegotiate', roomId });
+  }
+
+  function removeTrackFromPc(track) {
+    if (!pc) return;
+    const sender = pc.getSenders().find(s => s.track === track);
+    if (sender) {
+      pc.removeTrack(sender);
+      if (!isOfferer) wsSend({ type: 'requestRenegotiate', roomId });
+    }
+  }
+
+  async function toggleCamera() {
+    const btn = $('camBtn');
+    if (localStream) {
+      localStream.getTracks().forEach(t => { removeTrackFromPc(t); t.stop(); });
+      localStream = null;
+      $('localVideo').srcObject = null;
+      showPlaceholder('localPlaceholder', true);
+      btn.textContent = 'camera';
+      btn.classList.remove('on');
+      $('micBtn').disabled = true;
+    } else {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        $('localVideo').srcObject = localStream;
+        showPlaceholder('localPlaceholder', false);
+        btn.textContent = 'camera (on)';
+        btn.classList.add('on');
+        $('micBtn').disabled = false;
+        localStream.getTracks().forEach(t => addTrackToPc(t, localStream));
+      } catch (e) {
+        appendMsg('system', JSON.stringify({ event: 'cameraError', message: e.message }));
+      }
+    }
+  }
+
+  function toggleMic() {
+    if (!localStream) return;
+    const track = localStream.getAudioTracks()[0];
+    if (!track) return;
+    track.enabled = !track.enabled;
+    $('micBtn').textContent = track.enabled ? 'mute' : 'unmute';
+  }
+
+  async function toggleScreen() {
+    const btn = $('screenBtn');
+    if (screenStream) {
+      screenStream.getTracks().forEach(t => { removeTrackFromPc(t); t.stop(); });
+      screenStream = null;
+      btn.textContent = 'share screen';
+      btn.classList.remove('on');
+    } else {
+      try {
+        screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        btn.textContent = 'stop sharing';
+        btn.classList.add('on');
+        screenStream.getTracks().forEach(t => {
+          addTrackToPc(t, screenStream);
+          t.onended = () => {
+            if (screenStream) screenStream.getTracks().forEach(tt => removeTrackFromPc(tt));
+            screenStream = null;
+            btn.textContent = 'share screen';
+            btn.classList.remove('on');
+          };
+        });
+      } catch (e) {
+        appendMsg('system', JSON.stringify({ event: 'screenError', message: e.message }));
+      }
+    }
+  }
+
+  function createPeerConnection() {
+    pc        = new RTCPeerConnection(ICE_CONFIG);
+    setupDone = false;
+
+    if (localStream)  localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+    if (screenStream) screenStream.getTracks().forEach(t => pc.addTrack(t, screenStream));
+
+    pc.ontrack = ({ streams }) => {
+      const stream = streams[0];
+      if (!stream) return;
+      const rv = $('remoteVideo');
+      if (rv.srcObject?.id !== stream.id) {
+        rv.srcObject = stream;
+        showPlaceholder('remotePlaceholder', false);
+        logIce('remote track: ' + stream.getTracks().map(t => t.kind).join(', '));
+        appendMsg('system', JSON.stringify({ event: 'remoteTrack', tracks: stream.getTracks().map(t => t.kind) }));
+      }
+    };
+
+    pc.onnegotiationneeded = async () => {
+      if (!setupDone || !isOfferer || pc.signalingState !== 'stable') return;
+      logIce('renegotiating...');
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        wsSend({ type: 'offer', roomId, sdp: pc.localDescription.sdp });
+      } catch (e) { logIce('renegotiation error: ' + e); }
+    };
+
+    pc.onicecandidate = ({ candidate }) => {
+      if (!candidate) return;
+      wsSend({ type: 'candidate', roomId, candidate });
+    };
+
+    pc.oniceconnectionstatechange = () => logIce('ICE: ' + pc.iceConnectionState);
+
+    pc.onconnectionstatechange = () => {
+      const s = pc.connectionState;
+      logIce('connection: ' + s);
+      if (s === 'connected') {
+        setStatus('connected');
+        $('sendBtn').disabled = false;
+        appendMsg('system', '{"event":"connected"}');
+      } else if (['failed', 'disconnected', 'closed'].includes(s)) {
+        setStatus(s);
+        $('sendBtn').disabled = true;
+        showPlaceholder('remotePlaceholder', true);
+        appendMsg('system', `{"event":"${s}"}`);
+      }
+    };
+  }
+
+  function setupDataChannel(channel) {
+    dc = channel;
+    dc.onopen    = () => { logIce('data channel open'); $('sendBtn').disabled = false; };
+    dc.onmessage = ({ data }) => appendMsg('received', data);
+    dc.onclose   = () => { logIce('data channel closed'); $('sendBtn').disabled = true; };
+    dc.onerror   = e => logIce('data channel error: ' + e);
+  }
+
+  function wsSend(obj) {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+  }
+
+  async function handleSignal(msg) {
+    logIce('signal: ' + msg.type);
+    switch (msg.type) {
+
+      case 'ready': {
+        isOfferer = true;
+        createPeerConnection();
+        const ch = pc.createDataChannel('chat');
+        setupDataChannel(ch);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        wsSend({ type: 'offer', roomId, sdp: pc.localDescription.sdp });
+        setStatus('offer sent, waiting for answer...');
+        break;
+      }
+
+      case 'offer': {
+        const initial = !pc;
+        if (initial) {
+          isOfferer = false;
+          createPeerConnection();
+          pc.ondatachannel = ({ channel }) => setupDataChannel(channel);
+        }
+        await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        wsSend({ type: 'answer', roomId, sdp: pc.localDescription.sdp });
+        setupDone = true;
+        if (initial) setStatus('answer sent, connecting...');
+        break;
+      }
+
+      case 'answer':
+        await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+        setupDone = true;
+        break;
+
+      case 'candidate':
+        if (pc && msg.candidate) {
+          try { await pc.addIceCandidate(msg.candidate); }
+          catch (e) { logIce('addIceCandidate: ' + e); }
+        }
+        break;
+
+      case 'requestRenegotiate':
+        if (isOfferer && pc && setupDone && pc.signalingState === 'stable') {
+          logIce('peer requested renegotiate');
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          wsSend({ type: 'offer', roomId, sdp: pc.localDescription.sdp });
+        }
+        break;
+    }
+  }
+
+  function joinRoom() {
+    roomId = $('roomIdInput').value.trim();
+    if (!roomId) { alert('enter a room id'); return; }
+
+    setStatus('connecting...');
+    setBtns(true);
+    ws = new WebSocket(WS_URL);
+
+    ws.onopen = () => {
+      wsSend({ type: 'join', roomId });
+      setStatus('waiting for peer...');
+      logIce('joined room: ' + roomId);
+    };
+
+    ws.onmessage = async ({ data }) => {
+      let msg;
+      try { msg = JSON.parse(data); } catch { return; }
+      await handleSignal(msg);
+    };
+
+    ws.onclose = () => { setStatus('websocket closed'); logIce('ws closed'); };
+    ws.onerror = () => { setStatus('websocket error'); logIce('ws error'); };
+  }
+
+  function leaveRoom() {
+    dc?.close();  dc = null;
+    pc?.close();  pc = null;
+    ws?.close();  ws = null;
+
+    localStream?.getTracks().forEach(t => t.stop());   localStream  = null;
+    screenStream?.getTracks().forEach(t => t.stop());  screenStream = null;
+    $('localVideo').srcObject  = null;
+    $('remoteVideo').srcObject = null;
+    showPlaceholder('localPlaceholder',  true);
+    showPlaceholder('remotePlaceholder', true);
+
+    setStatus('not connected');
+    setBtns(false);
+    $('sendBtn').disabled = true;
+    $('micBtn').disabled  = true;
+    $('camBtn').textContent    = 'camera';    $('camBtn').classList.remove('on');
+    $('micBtn').textContent    = 'mute';
+    $('screenBtn').textContent = 'share screen'; $('screenBtn').classList.remove('on');
+
+    roomId = ''; isOfferer = false; setupDone = false;
+    logIce('left room');
+  }
+
+  function sendMessage() {
+    const raw = $('msgInput').value.trim();
+    if (!raw) return;
+    if (!dc || dc.readyState !== 'open') { alert('data channel not open'); return; }
+    try { JSON.parse(raw); } catch (e) { alert('invalid json: ' + e.message); return; }
+    dc.send(raw);
+    appendMsg('sent', raw);
+  }
+
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') sendMessage();
+  });
+</script>
+</body>
+</html>
